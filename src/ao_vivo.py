@@ -31,6 +31,10 @@ HORAS_GRAFICO = 72
 
 
 # ----------------------------------------------------------------------------- coleta
+class AnaIndisponivel(RuntimeError):
+    """A API da ANA está fora do ar ou sem dados (503, respostas vazias). Não é erro do código."""
+
+
 def coletar_ana(dias: str = "DIAS_7") -> tuple[dict, dict]:
     from .ana_api import AnaClient
 
@@ -43,7 +47,7 @@ def coletar_ana(dias: str = "DIAS_7") -> tuple[dict, dict]:
         except Exception as exc:  # noqa: BLE001
             print(f"[ao_vivo] ANA: conexão falhou na tentativa {tentativa + 1} ({str(exc)[:400]})", flush=True)
             if tentativa == len(esperas):
-                raise RuntimeError(f"A ANA não respondeu após {tentativa + 1} tentativas: {exc}") from exc
+                raise AnaIndisponivel(f"A ANA não respondeu após {tentativa + 1} tentativas: {exc}") from exc
             cli._token = None
             time.sleep(esperas[tentativa])
     hoje = pd.Timestamp.now(tz="America/Sao_Paulo").tz_localize(None)
@@ -308,7 +312,7 @@ def rodar(saida, historico=None):
     avisos = []
     frames, ultimas = coletar_ana()
     if not frames:
-        raise RuntimeError("A ANA não devolveu nenhuma estação.")
+        raise AnaIndisponivel("A ANA não devolveu nenhuma estação.")
     panel = data.clean_panel(data.fill_short_gaps(data.panel_from_frames(frames), max_gap=3), verbose=False)
     usadas = {f.split("_")[1] for m in modelo["estacoes"].values() for f in m["features"] if f.startswith("cota_")}
     for code in config.STATIONS:                       # colunas de estações fora do ar continuam existindo (NaN)
@@ -359,7 +363,13 @@ if __name__ == "__main__":
     ap.add_argument("--saida", default=str(config.ROOT / "web" / "agora.json"))
     ap.add_argument("--historico", default=None)
     a = ap.parse_args()
-    js = rodar(a.saida, a.historico)
+    try:
+        js = rodar(a.saida, a.historico)
+    except AnaIndisponivel as exc:
+        # sem a ANA não há previsão; mantém o último agora.json (o painel avisa quando os dados ficam velhos)
+        # e encerra sem erro para o workflow não falhar a cada hora enquanto a API da ANA estiver fora do ar
+        print(f"::warning title=ANA indisponível::{str(exc)[:300]}")
+        raise SystemExit(0)
     for code, e in js["estacoes"].items():
         if e.get("previsoes"):
             pv = ", ".join(f"+{q['h']}h {q['cota']} cm" for q in e["previsoes"])
