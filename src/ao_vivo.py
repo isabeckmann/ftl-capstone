@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -34,17 +35,29 @@ def coletar_ana(dias: str = "DIAS_7") -> tuple[dict, dict]:
     from .ana_api import AnaClient
 
     cli = AnaClient(verbose=False)
+    esperas = (30, 90, 180)                      # a ANA às vezes recusa por alguns minutos; tentar de novo na hora não adianta
+    for tentativa in range(len(esperas) + 1):    # conecta UMA vez antes das estações (não repete a falha 4×)
+        try:
+            cli._param_names()
+            break
+        except Exception as exc:  # noqa: BLE001
+            print(f"[ao_vivo] ANA: conexão falhou na tentativa {tentativa + 1} ({str(exc)[:400]})", flush=True)
+            if tentativa == len(esperas):
+                raise RuntimeError(f"A ANA não respondeu após {tentativa + 1} tentativas: {exc}") from exc
+            cli._token = None
+            time.sleep(esperas[tentativa])
     hoje = pd.Timestamp.now(tz="America/Sao_Paulo").tz_localize(None)
     frames, ultimas = {}, {}
     for code in config.STATIONS:
         raw = None
-        for tentativa in (1, 2):                 # a API às vezes demora a autenticar; uma segunda tentativa resolve
+        for tentativa in (1, 2):
             try:
                 raw = cli.series(code, date=hoje, range_=dias)
                 break
             except Exception as exc:  # noqa: BLE001
-                print(f"[ao_vivo] ANA {code}: falhou na tentativa {tentativa} ({str(exc)[:100]})")
+                print(f"[ao_vivo] ANA {code}: falhou na tentativa {tentativa} ({str(exc)[:400]})", flush=True)
                 cli._token = None
+                time.sleep(15)
         if raw is None:
             continue
         if raw.empty:

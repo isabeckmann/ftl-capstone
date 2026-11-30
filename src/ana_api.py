@@ -68,11 +68,24 @@ class AnaClient:
         self.range_, self.verbose = range_, verbose
 
     # --- autenticação
-    def _auth(self) -> str:
+    def _auth(self, retries: int = 3) -> str:
         if self.verbose:
             print("[ana_api] autenticando...", flush=True)
-        r = self.session.get(f"{self.base}/OAUth/v1", headers={"Identificador": self.ident, "Senha": self.senha}, timeout=(15, 120))
-        r.raise_for_status()
+        for attempt in range(1, retries + 1):
+            try:
+                r = self.session.get(f"{self.base}/OAUth/v1", headers={"Identificador": self.ident, "Senha": self.senha},
+                                     timeout=(15, 120))
+            except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
+                if attempt == retries:
+                    raise RuntimeError(f"Autenticação na ANA falhou: {type(exc).__name__}") from exc
+                time.sleep(10 * attempt)
+                continue
+            if (r.status_code == 429 or r.status_code >= 500) and attempt < retries:
+                time.sleep(10 * attempt)
+                continue
+            if not r.ok:
+                raise RuntimeError(f"Autenticação na ANA recusada: HTTP {r.status_code} {r.text[:200]!r}")
+            break
         js = r.json()
         tok = (js.get("items") or {}).get("tokenautenticacao")
         if not tok:
@@ -123,18 +136,20 @@ class AnaClient:
         """Descobre qual formato de nomes de parâmetros a API aceita (usa Muçum, que está ativa)."""
         if self.names:
             return self.names
+        erros = []
         for key, n in PARAM_SETS.items():
             try:
-                df = self._fetch({n["codigo"]: PROBE_STATION, n["filtro"]: "DATA_LEITURA", n["range"]: "HORA_24",
+                df = self._fetch({n["codigo"]: PROBE_STATION, n["filtro"]: "DATA_LEITURA", n["range"]: "DIAS_2",
                                   n["data"]: pd.Timestamp.now(tz="America/Sao_Paulo").strftime("%Y-%m-%d")})
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                erros.append(f"{key}: {type(exc).__name__}: {str(exc)[:200]}")
                 continue
             if len(df):
                 self.names, self.names_key = n, key
                 print(f"[ana_api] formato de parâmetros aceito: '{key}'")
                 return n
-        raise RuntimeError("A API não devolveu dados com nenhum dos formatos de parâmetros. Confira as credenciais, "
-                           "se a estação de teste está ativa e me envie a Request URL do Swagger.")
+            erros.append(f"{key}: resposta sem leituras da estação {PROBE_STATION}")
+        raise RuntimeError("A API não devolveu dados com nenhum dos formatos de parâmetros (" + " | ".join(erros) + ")")
 
     def series(self, code: str, date=None, range_: str | None = None, filtro: str = "DATA_LEITURA") -> pd.DataFrame:
         n = self._param_names()
