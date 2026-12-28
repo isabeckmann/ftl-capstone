@@ -186,6 +186,15 @@ python -m src.ao_vivo --saida web/agora.json
 python -m src.painel                       # gera web/ (index.html, estilo.css, painel.js, dados.js) e outputs/painel/painel_taquari.html
 ```
 
+**Figuras do artigo**
+
+```bash
+python -m src.figura_mapa                  # Figura 1: mapa da bacia (polígonos do src.basin e IMERG Early de abr. e mai/2024)
+python -m src.figura_eventos               # Figura 2: Muçum em mai/2024 (previsões de outputs/preds/com_imerg/)
+```
+
+As figuras saem em `outputs/figs/artigo/`, em tons de cinza e 300 dpi, em `.jpg` e `.tif`. Os `.tif` ficam fora do Git (`.gitignore`).
+
 **Pasta do registro de dados no Zenodo**
 
 Depois dos notebooks 01 a 04 nos dois cenários (com e sem IMERG) e do `src.operacional`:
@@ -239,6 +248,9 @@ O cenário com IMERG vem ligado (`USE_IMERG = True` em `src/config.py`). Os dois
 │   ├── chuva_prevista.py           # previsão de chuva GFS/ECMWF (Open-Meteo)
 │   ├── pluviometros.py             # rede de pluviômetros e médias de Thiessen
 │   ├── experimento_chuva_prevista.py
+│   ├── figura_mapa.py              # Figura 1 do artigo (mapa da bacia)
+│   ├── figura_eventos.py           # Figura 2 do artigo (Muçum, mai/2024)
+│   ├── figura_util.py              # grava as figuras do artigo em cinza, .jpg e .tif
 │   ├── painel.py                   # gera o painel interativo (D3.js) em web/
 │   ├── painel_web/                 # fonte do painel: index.html, estilo.css, painel.js
 │   └── synthetic.py                # dados sintéticos para testar o código
